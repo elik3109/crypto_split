@@ -1,0 +1,289 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Divorce Crypto Asset Split</title>
+    <style>
+        /* -----  Base layout  ----- */
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #826ec6;          /* Purple background (matches screenshot) */
+            margin: 0;
+            padding: 40px 20px;
+            color: #000000;                    /* Pure black text everywhere */
+            font-size: 14px;                   /* Readable default size */
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 2.5em;                  /* Big bold heading like image */
+            margin: 0 0 40px 0;
+            font-weight: 700;
+        }
+
+        /* -----  Flex wrapper  ----- */
+        .container {
+            display: flex;
+            gap: 40px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        /* -----  Card panels  ----- */
+        .card {
+            background-color: #ffffff;         /* Pure white */
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            padding: 20px;
+            width: 280px;                     /* Matches visual size */
+            box-sizing: border-box;
+        }
+
+        h2 {
+            font-size: 1.25em;
+            text-align: center;
+            margin: 0 0 20px 0;
+        }
+
+        /* -----  Form controls  ----- */
+        input,
+        select,
+        button {
+            width: 100%;
+            padding: 8px 10px;
+            margin: 8px 0;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            font-size: 1em;
+            box-sizing: border-box;
+        }
+
+        input:read-only {
+            background: #f2f2f2;
+        }
+
+        button {
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        /* -----  Button palette (matches screenshot)  ----- */
+        .btn-green,
+        .btn-primary {
+            background-color: #8fce93;         /* Pastel green */
+            color: #000000;                    /* Black text */
+            border: 2px solid #8fce93;
+        }
+
+        .btn-red {
+            background-color: #ff6b6b;         /* Soft red */
+            color: #000000;                    /* Black text */
+            border: 2px solid #ff6b6b;
+        }
+
+        /* Info / footnote */
+        .info {
+            font-size: 0.9em;
+            text-align: center;
+        }
+    </style>
+
+    <script>
+        /* API base URL - change this if your Flask app runs on a different port */
+        const API_BASE = 'http://localhost:5000';
+
+        /* Automatic second‑percentage calculation */
+        function updateSecondPercentage () {
+            const first  = parseFloat(document.getElementById('percentage1').value) || 0;
+            const second = Math.max(0, 100 - first);
+            document.getElementById('percentage2').value = second;
+        }
+
+        /* Submit split proposal (Person 1) */
+        async function submitSplit() {
+            const person1Address = document.getElementById('person1-address').value;
+            const person2Address = document.getElementById('person2-address').value;
+            const person1Percentage = document.getElementById('percentage1').value;
+            const cryptocurrency = document.getElementById('crypto-select').value;
+
+            if (!person1Address || !person2Address || !person1Percentage) {
+                alert('Please fill in all fields');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_BASE}/api/submit-split`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        person1_address: person1Address,
+                        person2_address: person2Address,
+                        person1_percentage: parseFloat(person1Percentage),
+                        cryptocurrency: cryptocurrency.match(/\(([^)]+)\)/)[1] // Extract code from option
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    alert(`Success! ${data.message}\n\nShare this link with Person 2:\n${data.review_link}`);
+                    
+                    // Display the review link
+                    const linkDisplay = document.getElementById('review-link-display');
+                    if (linkDisplay) {
+                        linkDisplay.innerHTML = `<p>Share this link with Person 2: <a href="${data.review_link}">${data.review_link}</a></p>`;
+                    }
+                } else {
+                    alert(`Error: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`Error connecting to server: ${error.message}`);
+                console.error('Error:', error);
+            }
+        }
+
+        /* Load proposal for Person 2 */
+        async function loadProposal() {
+            try {
+                const response = await fetch(`${API_BASE}/api/get-proposal`);
+                const data = await response.json();
+
+                if (response.ok) {
+                    // Update the display with actual proposal data
+                    document.getElementById('proposal-display').innerHTML = `
+                        Person 1 proposes the following split:<br><br>
+                        <strong>${data.person1_percentage}% / ${data.person2_percentage}%</strong><br>
+                        Crypto: ${data.cryptocurrency}<br>
+                        Total Balance: ${data.total_balance_eth.toFixed(6)} ETH<br>
+                        ${data.payee ? `Payment Required: ${data.payment_amount_eth.toFixed(6)} ETH` : 'No payment required'}
+                    `;
+                }
+            } catch (error) {
+                console.error('Error loading proposal:', error);
+            }
+        }
+
+        /* Person 2 agrees to split */
+        async function agreeSplit() {
+            try {
+                const response = await fetch(`${API_BASE}/api/agree`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    alert(`${data.message}\n\n${data.next_step}`);
+                } else {
+                    alert(`Error: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`Error connecting to server: ${error.message}`);
+                console.error('Error:', error);
+            }
+        }
+
+        /* Person 2 rejects split */
+        async function rejectSplit() {
+            const reason = prompt('Please provide a reason for rejection (optional):');
+            
+            try {
+                const response = await fetch(`${API_BASE}/api/reject`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        reason: reason || 'No reason provided'
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    alert(`${data.message}`);
+                } else {
+                    alert(`Error: ${data.error}`);
+                }
+            } catch (error) {
+                alert(`Error connecting to server: ${error.message}`);
+                console.error('Error:', error);
+            }
+        }
+
+        /* Hide the irrelevant panel based on ?role=person1|person2 */
+        window.addEventListener('DOMContentLoaded', () => {
+            const params = new URLSearchParams(window.location.search);
+            const role   = params.get('role');
+
+            if (role === 'person1') {
+                document.getElementById('card-person2').style.display = 'none';
+            } else if (role === 'person2') {
+                document.getElementById('card-person1').style.display = 'none';
+                // Load the proposal when Person 2 views the page
+                loadProposal();
+            }
+        });
+    </script>
+</head>
+<body>
+
+    <h1>Divorce Crypto Asset Split</h1>
+
+    <div class="container">
+        <!-- ╔═════════════════════════╗  Person 1  -->
+        <div class="card" id="card-person1">
+            <h2>Person 1 Setup</h2>
+
+            <label>Wallet Address (Person 1)</label>
+            <input type="text" id="person1-address" placeholder="Enter wallet address" />
+
+            <label>Wallet Address (Person 2)</label>
+            <input type="text" id="person2-address" placeholder="Enter wallet address" />
+
+            <label>Percentage Split</label>
+            <div style="display:flex; gap:10px;">
+                <input type="number" id="percentage1" placeholder="Person 1 %" oninput="updateSecondPercentage()" />
+                <input type="number" id="percentage2" placeholder="Person 2 %" readonly />
+            </div>
+
+            <label>Cryptocurrency</label>
+            <select id="crypto-select">
+                <option>Bitcoin (BTC)</option>
+                <option>Ethereum (ETH)</option>
+                <option>USDT</option>
+                <option>Other</option>
+            </select>
+
+            <button class="btn-primary" onclick="submitSplit()">Submit &amp; Generate Link for Person 2</button>
+            <div id="review-link-display"></div>
+        </div>
+
+        <!-- ╔═════════════════════════╗  Person 2  -->
+        <div class="card" id="card-person2">
+            <h2>Person 2 Review</h2>
+            <div class="info" id="proposal-display" style="margin-bottom:20px;">
+                Person 1 proposes the following split:<br><br>
+                <strong>60% / 40%</strong><br>
+                Crypto: Ethereum (ETH)
+            </div>
+
+            <button class="btn-green" onclick="agreeSplit()">Agree &amp; Sign</button>
+            <button class="btn-red" onclick="rejectSplit()">Reject</button>
+        </div>
+    </div>
+
+    <div class="info" style="margin-top: 30px;">
+        Note: A 0.5% fee will be deducted and sent to the app’s wallet upon transfer.
+    </div>
+
+</body>
+</html>
+```
