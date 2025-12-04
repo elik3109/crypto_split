@@ -90,8 +90,8 @@
     </style>
 
     <script>
-        /* API base URL - change this if your Flask app runs on a different port */
-        const API_BASE = 'http://localhost:5000';
+        /* API base URL - automatically uses current hostname for cloud deployment */
+        const API_BASE = window.location.origin;
 
         // Helper function to extract cryptocurrency code
         function extractCryptoCode(cryptocurrency) {

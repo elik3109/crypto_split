@@ -2,6 +2,7 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 import requests
 import re
+import os
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for all routes
@@ -18,7 +19,7 @@ def is_valid_ethereum_address(address):
     return bool(re.match(pattern, address))
 
 def get_crypto_balances(wallet_address: str):
-    alchemy_api_key = 'alcht_lmjcceI89Cegi4BmyiN2fel2QwfAC3'
+    alchemy_api_key = os.getenv('ALCHEMY_API_KEY', 'alcht_lmjcceI89Cegi4BmyiN2fel2QwfAC3')
     eth_mainnet_url = f"https://eth-mainnet.g.alchemy.com/v2/{alchemy_api_key}"
     eth_testnet_url = f"https://eth-sepolia.g.alchemy.com/v2/{alchemy_api_key}"
     
@@ -177,8 +178,9 @@ def submit_split():
             'status': 'pending'
         }
         
-        # Generate link for Person 2
-        review_link = f"http://localhost:5000?role=person2"
+        # Generate link for Person 2 - use request.host_url for dynamic URL
+        base_url = os.getenv('BASE_URL', request.host_url.rstrip('/'))
+        review_link = f"{base_url}?role=person2"
         
         return jsonify({
             'success': True,
@@ -287,7 +289,9 @@ def serve_html():
         return f.read()
 
 if __name__ == '__main__':
-    print("Starting Flask server on http://localhost:5000")
-    print("Open http://localhost:5000 in your browser")
-    app.run(debug=True, port=5000)
+    port = int(os.getenv('PORT', 5000))
+    debug = os.getenv('FLASK_ENV') == 'development'
+    print(f"Starting Flask server on port {port}")
+    print(f"Debug mode: {debug}")
+    app.run(debug=debug, host='0.0.0.0', port=port)
     
