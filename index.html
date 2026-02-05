@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Divorce Crypto Asset Split</title>
-    <!-- ethers.js for Web3/MetaMask integration -->
-    <script src="https://cdn.ethers.io/lib/ethers-5.7.2.umd.min.js"></script>
+    <!-- ethers.js v5.7.2 UMD - jsDelivr (production CDN; official cdn.ethers.io can get ERR_NAME_NOT_RESOLVED) -->
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
     <style>
         /* -----  Base layout  ----- */
         body {
@@ -290,6 +290,14 @@
 
         /* Connect to MetaMask */
         async function connectWallet() {
+            if (typeof ethers === 'undefined') {
+                const container = document.getElementById('tx-progress-container');
+                if (container) {
+                    container.innerHTML = '<div class="tx-progress"><div class="tx-status error">ethers.js failed to load. Check your internet connection and refresh the page.</div></div>';
+                    container.style.display = 'block';
+                }
+                throw new Error('ethers.js not loaded. Refresh the page or check your connection.');
+            }
             if (!isMetaMaskInstalled()) {
                 showMetaMaskPrompt();
                 throw new Error('MetaMask not installed');
@@ -750,10 +758,11 @@
 
             <label>Cryptocurrency</label>
             <select id="crypto-select">
-                <option>Bitcoin (BTC)</option>
-                <option>Ethereum (ETH)</option>
-                <option>USDT (USDT)</option>
-                <option>Other (OTHER)</option>
+                <option value="Sepolia ETH (ETH)" selected>Sepolia ETH (ETH)</option>
+                <option value="Bitcoin (BTC)">Bitcoin (BTC)</option>
+                <option value="Ethereum (ETH)">Ethereum (ETH)</option>
+                <option value="USDT (USDT)">USDT (USDT)</option>
+                <option value="Other (OTHER)">Other (OTHER)</option>
             </select>
 
             <button class="btn-primary" onclick="submitSplit()">Submit &amp; Generate Link for Person 2</button>
