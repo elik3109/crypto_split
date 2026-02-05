@@ -205,26 +205,93 @@ def get_proposal():
 @app.route('/api/agree', methods=['POST'])
 def agree_split():
     """
-    Person 2 agrees to the split
+    Person 2 agrees to the split. If they are the payer, they may send tx_hash.
+    If they are not the payer, we record agreement and return link for payer to execute.
     """
     global current_proposal
-    
+
     if not current_proposal:
         return jsonify({'error': 'No active proposal'}), 404
-    
-    if current_proposal.get('status') != 'pending':
+
+    if current_proposal.get('status') not in ('pending',):
         return jsonify({'error': 'Proposal already processed'}), 400
-    
-    current_proposal['status'] = 'agreed'
-    
-    # In a real application, this would trigger the smart contract
-    # or blockchain transaction to execute the split
-    
+
+    data = request.json or {}
+    tx_hash = data.get('tx_hash')
+
+    base_url = os.getenv('BASE_URL', request.host_url.rstrip('/'))
+
+    if tx_hash:
+        # Payer has executed the transaction; mark complete
+        current_proposal['status'] = 'agreed'
+        current_proposal['tx_hash'] = tx_hash
+        current_proposal['explorer_url'] = f"https://sepolia.etherscan.io/tx/{tx_hash}"
+        return jsonify({
+            'success': True,
+            'message': 'Split completed successfully! The crypto has been transferred.',
+            'proposal': current_proposal,
+            'tx_hash': tx_hash,
+            'explorer_url': current_proposal['explorer_url']
+        }), 200
+
+    # No tx_hash: Person 2 is agreeing only (they are not the payer)
+    payee = current_proposal.get('payee')
+    if not payee or current_proposal.get('payment_amount_wei', 0) <= 0:
+        # No payment needed; agreement alone completes the split
+        current_proposal['status'] = 'agreed'
+        return jsonify({
+            'success': True,
+            'message': 'Agreement confirmed! No payment was required.',
+            'proposal': current_proposal,
+            'tx_hash': None,
+            'explorer_url': None
+        }), 200
+
+    # Payment required; payer must execute. Record Person 2's agreement.
+    current_proposal['status'] = 'agreed_pending_payment'
+    payer_is_person1 = payee.lower() == current_proposal['person1_address'].lower()
+    payment_execution_link = f"{base_url}?role=person1&action=execute" if payer_is_person1 else f"{base_url}?role=person2&action=execute"
+    current_proposal['payment_execution_link'] = payment_execution_link
+
     return jsonify({
         'success': True,
-        'message': 'Split agreement confirmed',
+        'message': 'You have agreed to the split. The other party must now execute the payment.',
         'proposal': current_proposal,
-        'next_step': 'Transaction will be executed on the blockchain'
+        'payment_required_from': 'person1' if payer_is_person1 else 'person2',
+        'payment_execution_link': payment_execution_link,
+        'payment_amount_eth': current_proposal['payment_amount_eth']
+    }), 200
+
+
+@app.route('/api/confirm-payment', methods=['POST'])
+def confirm_payment():
+    """
+    Payer submits the transaction hash after executing the transfer.
+    Only valid when status is agreed_pending_payment.
+    """
+    global current_proposal
+
+    if not current_proposal:
+        return jsonify({'error': 'No active proposal'}), 404
+
+    if current_proposal.get('status') != 'agreed_pending_payment':
+        return jsonify({'error': 'No payment is pending. Proposal status: ' + current_proposal.get('status', 'unknown')}), 400
+
+    data = request.json or {}
+    tx_hash = data.get('tx_hash')
+    if not tx_hash or not isinstance(tx_hash, str) or len(tx_hash) < 60:
+        return jsonify({'error': 'Valid transaction hash required'}), 400
+
+    current_proposal['status'] = 'agreed'
+    current_proposal['tx_hash'] = tx_hash
+    current_proposal['explorer_url'] = f"https://sepolia.etherscan.io/tx/{tx_hash}"
+
+    return jsonify({
+        'success': True,
+        'message': 'Payment confirmed. Split completed successfully!',
+        'proposal': current_proposal,
+        'tx_hash': tx_hash,
+        'explorer_url': current_proposal['explorer_url']
     }), 200
 
 @app.route('/api/reject', methods=['POST'])
@@ -294,4 +361,3 @@ if __name__ == '__main__':
     print(f"Starting Flask server on port {port}")
     print(f"Debug mode: {debug}")
     app.run(debug=debug, host='0.0.0.0', port=port)
-    

@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Divorce Crypto Asset Split</title>
+    <!-- ethers.js for Web3/MetaMask integration -->
+    <script src="https://cdn.ethers.io/lib/ethers-5.7.2.umd.min.js"></script>
     <style>
         /* -----  Base layout  ----- */
         body {
@@ -87,11 +89,116 @@
             font-size: 0.9em;
             text-align: center;
         }
+
+        /* ----- Transaction Progress Styles ----- */
+        .tx-progress {
+            margin-top: 15px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .tx-status {
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+
+        .tx-status.pending { color: #f59e0b; }
+        .tx-status.success { color: #10b981; }
+        .tx-status.error { color: #ef4444; }
+
+        .tx-link {
+            word-break: break-all;
+            font-size: 0.85em;
+        }
+
+        .tx-link a {
+            color: #3b82f6;
+            text-decoration: none;
+        }
+
+        .tx-link a:hover {
+            text-decoration: underline;
+        }
+
+        /* Spinner animation */
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid #e5e7eb;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Confirmation styles */
+        .confirmation {
+            margin-top: 15px;
+            padding: 15px;
+            background: #d1fae5;
+            border: 2px solid #10b981;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .confirmation h3 {
+            color: #059669;
+            margin: 0 0 10px 0;
+        }
+
+        .confirmation-details {
+            font-size: 0.9em;
+            text-align: left;
+            margin-top: 10px;
+        }
+
+        .confirmation-details p {
+            margin: 5px 0;
+        }
+
+        /* Disabled button state */
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        /* MetaMask install prompt */
+        .metamask-prompt {
+            background: #fef3c7;
+            border: 1px solid #f59e0b;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+            text-align: center;
+        }
+
+        .metamask-prompt a {
+            color: #d97706;
+            font-weight: 600;
+        }
     </style>
 
     <script>
         /* API base URL - automatically uses current hostname for cloud deployment */
         const API_BASE = window.location.origin;
+
+        /* Sepolia Network Configuration */
+        const SEPOLIA_CHAIN_ID = '0xaa36a7'; // 11155111 in hex
+        const SEPOLIA_EXPLORER = 'https://sepolia.etherscan.io';
+
+        /* Global state for wallet connection */
+        let provider = null;
+        let signer = null;
+        let connectedAccount = null;
+        let currentProposal = null;
 
         // Helper function to extract cryptocurrency code
         function extractCryptoCode(cryptocurrency) {
@@ -108,6 +215,166 @@
             const first  = parseFloat(document.getElementById('percentage1').value) || 0;
             const second = Math.max(0, 100 - first);
             document.getElementById('percentage2').value = second;
+        }
+
+        /* ===== MetaMask / Web3 Functions ===== */
+
+        /* Check if MetaMask is installed */
+        function isMetaMaskInstalled() {
+            return typeof window.ethereum !== 'undefined' && window.ethereum.isMetaMask;
+        }
+
+        /* Show MetaMask install prompt */
+        function showMetaMaskPrompt() {
+            const container = document.getElementById('tx-progress-container');
+            container.innerHTML = `
+                <div class="metamask-prompt">
+                    <p><strong>MetaMask Required</strong></p>
+                    <p>Please install MetaMask to sign transactions.</p>
+                    <p><a href="https://metamask.io/download/" target="_blank">Download MetaMask</a></p>
+                </div>
+            `;
+            container.style.display = 'block';
+        }
+
+        /* Update transaction status display */
+        function updateTxStatus(status, message, txHash = null) {
+            const container = document.getElementById('tx-progress-container');
+            const statusClass = status === 'pending' ? 'pending' : status === 'success' ? 'success' : 'error';
+            const showSpinner = status === 'pending';
+
+            let html = `
+                <div class="tx-progress">
+                    <div class="tx-status ${statusClass}">
+                        ${showSpinner ? '<span class="spinner"></span>' : ''}
+                        ${message}
+                    </div>
+            `;
+
+            if (txHash) {
+                html += `
+                    <div class="tx-link">
+                        <a href="${SEPOLIA_EXPLORER}/tx/${txHash}" target="_blank">
+                            View on Etherscan
+                        </a>
+                    </div>
+                `;
+            }
+
+            html += '</div>';
+            container.innerHTML = html;
+            container.style.display = 'block';
+        }
+
+        /* Show confirmation message */
+        function showConfirmation(txHash, amountEth, fromAddress, toAddress) {
+            const container = document.getElementById('tx-progress-container');
+            container.innerHTML = `
+                <div class="confirmation">
+                    <h3>Split Completed Successfully!</h3>
+                    <p>The crypto has been transferred to the wallets.</p>
+                    <div class="confirmation-details">
+                        <p><strong>Amount:</strong> ${amountEth.toFixed(6)} ETH</p>
+                        <p><strong>From:</strong> ${fromAddress.substring(0, 10)}...${fromAddress.substring(36)}</p>
+                        <p><strong>To:</strong> ${toAddress.substring(0, 10)}...${toAddress.substring(36)}</p>
+                        <p><strong>Transaction:</strong>
+                            <a href="${SEPOLIA_EXPLORER}/tx/${txHash}" target="_blank">
+                                View on Etherscan
+                            </a>
+                        </p>
+                    </div>
+                </div>
+            `;
+            container.style.display = 'block';
+        }
+
+        /* Connect to MetaMask */
+        async function connectWallet() {
+            if (!isMetaMaskInstalled()) {
+                showMetaMaskPrompt();
+                throw new Error('MetaMask not installed');
+            }
+
+            try {
+                // Request account access
+                const accounts = await window.ethereum.request({
+                    method: 'eth_requestAccounts'
+                });
+
+                if (accounts.length === 0) {
+                    throw new Error('No accounts found. Please unlock MetaMask.');
+                }
+
+                connectedAccount = accounts[0].toLowerCase();
+
+                // Create ethers provider and signer
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+
+                console.log('Connected to wallet:', connectedAccount);
+                return connectedAccount;
+
+            } catch (error) {
+                if (error.code === 4001) {
+                    throw new Error('Connection rejected. Please approve the connection in MetaMask.');
+                }
+                throw error;
+            }
+        }
+
+        /* Switch to Sepolia network */
+        async function switchToSepolia() {
+            try {
+                await window.ethereum.request({
+                    method: 'wallet_switchEthereumChain',
+                    params: [{ chainId: SEPOLIA_CHAIN_ID }]
+                });
+                console.log('Switched to Sepolia network');
+            } catch (error) {
+                // If chain doesn't exist, add it
+                if (error.code === 4902) {
+                    try {
+                        await window.ethereum.request({
+                            method: 'wallet_addEthereumChain',
+                            params: [{
+                                chainId: SEPOLIA_CHAIN_ID,
+                                chainName: 'Sepolia Testnet',
+                                nativeCurrency: {
+                                    name: 'SepoliaETH',
+                                    symbol: 'ETH',
+                                    decimals: 18
+                                },
+                                rpcUrls: ['https://sepolia.infura.io/v3/'],
+                                blockExplorerUrls: [SEPOLIA_EXPLORER]
+                            }]
+                        });
+                    } catch (addError) {
+                        throw new Error('Failed to add Sepolia network to MetaMask');
+                    }
+                } else if (error.code === 4001) {
+                    throw new Error('Network switch rejected. Please switch to Sepolia in MetaMask.');
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        /* Send ETH transaction */
+        async function sendTransaction(toAddress, amountWei) {
+            if (!signer) {
+                throw new Error('Wallet not connected');
+            }
+
+            const tx = {
+                to: toAddress,
+                value: ethers.BigNumber.from(amountWei.toString())
+            };
+
+            console.log('Sending transaction:', tx);
+            const transaction = await signer.sendTransaction(tx);
+            console.log('Transaction hash:', transaction.hash);
+
+            return transaction;
         }
 
         /* Submit split proposal (Person 1) */
@@ -162,40 +429,257 @@
                 const data = await response.json();
 
                 if (response.ok) {
+                    // Store proposal data globally for use in agreeSplit
+                    currentProposal = data;
+
+                    // Determine who needs to pay
+                    let paymentInfo = '';
+                    if (data.payee) {
+                        const payerLabel = data.payee === data.person1_address ? 'Person 1' : 'Person 2';
+                        const recipientLabel = data.payment_to === data.person1_address ? 'Person 1' : 'Person 2';
+                        paymentInfo = `<br><strong>Payment Required:</strong> ${payerLabel} pays ${data.payment_amount_eth.toFixed(6)} ETH to ${recipientLabel}`;
+                    } else {
+                        paymentInfo = '<br>No payment required (balances already match split)';
+                    }
+
                     // Update the display with actual proposal data
                     document.getElementById('proposal-display').innerHTML = `
                         Person 1 proposes the following split:<br><br>
                         <strong>${data.person1_percentage}% / ${data.person2_percentage}%</strong><br>
                         Crypto: ${data.cryptocurrency}<br>
-                        Total Balance: ${data.total_balance_eth.toFixed(6)} ETH<br>
-                        ${data.payee ? `Payment Required: ${data.payment_amount_eth.toFixed(6)} ETH` : 'No payment required'}
+                        Total Balance: ${data.total_balance_eth.toFixed(6)} ETH
+                        ${paymentInfo}
+                    `;
+                } else {
+                    document.getElementById('proposal-display').innerHTML = `
+                        <p style="color: #ef4444;">No active proposal found.</p>
+                        <p>Please ask Person 1 to create a split proposal first.</p>
                     `;
                 }
             } catch (error) {
                 console.error('Error loading proposal:', error);
+                document.getElementById('proposal-display').innerHTML = `
+                    <p style="color: #ef4444;">Error loading proposal.</p>
+                    <p>Please refresh the page and try again.</p>
+                `;
             }
         }
 
-        /* Person 2 agrees to split */
+        /* Person 2 agrees to split - two-step: agree only, or agree + pay if they are the payer */
         async function agreeSplit() {
+            const agreeBtn = document.getElementById('agree-btn');
+            const rejectBtn = document.getElementById('reject-btn');
+
             try {
-                const response = await fetch(`${API_BASE}/api/agree`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
+                agreeBtn.disabled = true;
+                rejectBtn.disabled = true;
+
+                if (!currentProposal) {
+                    updateTxStatus('error', 'No proposal loaded. Please refresh the page.');
+                    agreeBtn.disabled = false;
+                    rejectBtn.disabled = false;
+                    return;
+                }
+
+                const paymentRequired = currentProposal.payee && currentProposal.payment_amount_wei > 0;
+
+                if (!paymentRequired) {
+                    const response = await fetch(`${API_BASE}/api/agree`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ tx_hash: null })
+                    });
+                    const data = await response.json();
+                    if (response.ok) {
+                        updateTxStatus('success', 'Agreement confirmed! No payment was required.');
+                    } else {
+                        updateTxStatus('error', data.error || 'Agreement failed.');
                     }
+                    agreeBtn.disabled = false;
+                    rejectBtn.disabled = false;
+                    return;
+                }
+
+                /* Payment required: connect wallet to see if Person 2 is the payer */
+                updateTxStatus('pending', 'Connecting to MetaMask...');
+                await connectWallet();
+                updateTxStatus('pending', 'Switching to Sepolia network...');
+                await switchToSepolia();
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+
+                const payerAddress = currentProposal.payee.toLowerCase();
+                const recipientAddress = currentProposal.payment_to;
+                const amountWei = Math.floor(currentProposal.payment_amount_wei);
+                const amountEth = currentProposal.payment_amount_eth;
+
+                if (connectedAccount !== payerAddress) {
+                    /* Person 2 is not the payer: record agreement and show link for Person 1 */
+                    const response = await fetch(`${API_BASE}/api/agree`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ tx_hash: null })
+                    });
+                    const data = await response.json();
+                    if (response.ok && data.payment_execution_link) {
+                        const container = document.getElementById('tx-progress-container');
+                        container.innerHTML = `
+                            <div class="confirmation">
+                                <h3>You have agreed to the split</h3>
+                                <p>Person 1 must now execute the payment of <strong>${data.payment_amount_eth.toFixed(6)} ETH</strong>.</p>
+                                <p><strong>Share this link with Person 1 so they can complete the payment:</strong></p>
+                                <div class="tx-link" style="margin:10px 0;">
+                                    <a href="${data.payment_execution_link}" target="_blank">${data.payment_execution_link}</a>
+                                </div>
+                                <p style="font-size:0.85em;">They can copy the link or open it in their browser and click &quot;Execute Payment&quot;.</p>
+                            </div>
+                        `;
+                        container.style.display = 'block';
+                    } else {
+                        updateTxStatus('error', data.error || 'Could not record agreement.');
+                    }
+                    agreeBtn.disabled = false;
+                    rejectBtn.disabled = false;
+                    return;
+                }
+
+                /* Person 2 is the payer: execute transaction then confirm */
+                updateTxStatus('pending', 'Checking wallet balance...');
+                const balance = await provider.getBalance(connectedAccount);
+                const estimatedGas = ethers.BigNumber.from('21000');
+                const gasPrice = await provider.getGasPrice();
+                const gasCost = estimatedGas.mul(gasPrice);
+                const totalRequired = ethers.BigNumber.from(amountWei.toString()).add(gasCost);
+
+                if (balance.lt(totalRequired)) {
+                    const balanceEth = ethers.utils.formatEther(balance);
+                    const requiredEth = ethers.utils.formatEther(totalRequired);
+                    updateTxStatus('error', `Insufficient funds. You have ${parseFloat(balanceEth).toFixed(6)} ETH but need approximately ${parseFloat(requiredEth).toFixed(6)} ETH (including gas).`);
+                    agreeBtn.disabled = false;
+                    rejectBtn.disabled = false;
+                    return;
+                }
+
+                updateTxStatus('pending', 'Please confirm the transaction in MetaMask...');
+                const transaction = await sendTransaction(recipientAddress, amountWei);
+                updateTxStatus('pending', 'Transaction submitted! Waiting for confirmation...', transaction.hash);
+                const receipt = await transaction.wait();
+                console.log('Transaction confirmed:', receipt);
+
+                await fetch(`${API_BASE}/api/agree`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tx_hash: transaction.hash })
                 });
+                showConfirmation(transaction.hash, amountEth, payerAddress, recipientAddress);
 
+            } catch (error) {
+                console.error('Transaction error:', error);
+                let errorMessage = 'Transaction failed.';
+                if (error.code === 4001 || error.message.includes('rejected')) {
+                    errorMessage = 'Transaction was rejected in MetaMask.';
+                } else if (error.message.includes('insufficient funds')) {
+                    errorMessage = 'Insufficient funds for transaction and gas.';
+                } else if (error.message.includes('MetaMask not installed')) {
+                    return;
+                } else if (error.message) {
+                    errorMessage = error.message;
+                }
+                updateTxStatus('error', errorMessage);
+                agreeBtn.disabled = false;
+                rejectBtn.disabled = false;
+            }
+        }
+
+        /* Load proposal for Person 1 (to show "Execute Payment" when they are the payer) */
+        async function loadProposalForPerson1() {
+            try {
+                const response = await fetch(`${API_BASE}/api/get-proposal`);
                 const data = await response.json();
+                if (!response.ok || !data || data.status !== 'agreed_pending_payment') return;
+                const payee = (data.payee || '').toLowerCase();
+                const person1Addr = (data.person1_address || '').toLowerCase();
+                if (payee !== person1Addr) return;
+                currentProposal = data;
+                const section = document.getElementById('person1-execute-section');
+                const display = document.getElementById('person1-execute-display');
+                if (!section || !display) return;
+                display.innerHTML = `
+                    Person 2 has agreed. You need to pay <strong>${data.payment_amount_eth.toFixed(6)} ETH</strong> to Person 2.<br>
+                    Click &quot;Execute Payment&quot; and confirm in MetaMask.
+                `;
+                section.style.display = 'block';
+            } catch (e) {
+                console.error('Load proposal for Person 1:', e);
+            }
+        }
 
-                if (response.ok) {
-                    alert(`${data.message}\n\n${data.next_step}`);
+        /* Person 1 executes the payment (they are the payer) */
+        async function executePayment() {
+            const btn = document.getElementById('execute-payment-btn');
+            const progressEl = document.getElementById('person1-tx-progress');
+            function showProgress(msg, isError) {
+                if (!progressEl) return;
+                progressEl.innerHTML = `<div class="tx-progress"><div class="tx-status ${isError ? 'error' : 'pending'}">${msg}</div></div>`;
+                progressEl.style.display = 'block';
+            }
+            try {
+                if (!currentProposal || currentProposal.status !== 'agreed_pending_payment') {
+                    showProgress('No pending payment. Refresh the page.', true);
+                    return;
+                }
+                btn.disabled = true;
+                showProgress('Connecting to MetaMask...', false);
+                await connectWallet();
+                showProgress('Switching to Sepolia...', false);
+                await switchToSepolia();
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+                const payerAddress = currentProposal.payee.toLowerCase();
+                const recipientAddress = currentProposal.payment_to;
+                const amountWei = Math.floor(currentProposal.payment_amount_wei);
+                const amountEth = currentProposal.payment_amount_eth;
+                if (connectedAccount !== payerAddress) {
+                    showProgress('Wrong wallet. Connect the Person 1 wallet that must pay.', true);
+                    btn.disabled = false;
+                    return;
+                }
+                showProgress('Checking balance...', false);
+                const balance = await provider.getBalance(connectedAccount);
+                const gasPrice = await provider.getGasPrice();
+                const gasCost = ethers.BigNumber.from('21000').mul(gasPrice);
+                const totalRequired = ethers.BigNumber.from(amountWei.toString()).add(gasCost);
+                if (balance.lt(totalRequired)) {
+                    showProgress('Insufficient funds (including gas).', true);
+                    btn.disabled = false;
+                    return;
+                }
+                showProgress('Please confirm the transaction in MetaMask...', false);
+                const transaction = await sendTransaction(recipientAddress, amountWei);
+                showProgress('Waiting for confirmation...', false);
+                await transaction.wait();
+                const confirmRes = await fetch(`${API_BASE}/api/confirm-payment`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tx_hash: transaction.hash })
+                });
+                const confirmData = await confirmRes.json();
+                if (confirmRes.ok) {
+                    progressEl.innerHTML = `
+                        <div class="confirmation">
+                            <h3>Split completed successfully!</h3>
+                            <p>${amountEth.toFixed(6)} ETH was sent to Person 2.</p>
+                            <p><a href="${SEPOLIA_EXPLORER}/tx/${transaction.hash}" target="_blank">View on Etherscan</a></p>
+                        </div>
+                    `;
                 } else {
-                    alert(`Error: ${data.error}`);
+                    showProgress(confirmData.error || 'Failed to confirm payment.', true);
                 }
             } catch (error) {
-                alert(`Error connecting to server: ${error.message}`);
-                console.error('Error:', error);
+                console.error('Execute payment error:', error);
+                let msg = error.code === 4001 || (error.message && error.message.includes('rejected')) ? 'Transaction rejected in MetaMask.' : (error.message || 'Transaction failed.');
+                showProgress(msg, true);
+                btn.disabled = false;
             }
         }
 
@@ -234,6 +718,7 @@
 
             if (role === 'person1') {
                 document.getElementById('card-person2').style.display = 'none';
+                loadProposalForPerson1();
             } else if (role === 'person2') {
                 document.getElementById('card-person1').style.display = 'none';
                 // Load the proposal when Person 2 views the page
@@ -273,6 +758,14 @@
 
             <button class="btn-primary" onclick="submitSplit()">Submit &amp; Generate Link for Person 2</button>
             <div id="review-link-display"></div>
+
+            <!-- Person 1: Execute payment (shown when Person 2 has agreed and Person 1 must pay) -->
+            <div id="person1-execute-section" style="display: none; margin-top: 24px; padding-top: 20px; border-top: 1px solid #eee;">
+                <h2 style="margin-bottom: 12px;">Complete the split</h2>
+                <div class="info" id="person1-execute-display" style="margin-bottom: 12px;"></div>
+                <button class="btn-green" id="execute-payment-btn" onclick="executePayment()">Execute Payment</button>
+                <div id="person1-tx-progress" style="display: none; margin-top: 15px;"></div>
+            </div>
         </div>
 
         <!-- ╔═════════════════════════╗  Person 2  -->
@@ -284,8 +777,11 @@
                 Crypto: Ethereum (ETH)
             </div>
 
-            <button class="btn-green" onclick="agreeSplit()">Agree &amp; Sign</button>
-            <button class="btn-red" onclick="rejectSplit()">Reject</button>
+            <button class="btn-green" id="agree-btn" onclick="agreeSplit()">Agree &amp; Sign</button>
+            <button class="btn-red" id="reject-btn" onclick="rejectSplit()">Reject</button>
+
+            <!-- Transaction Progress Container -->
+            <div id="tx-progress-container" style="display: none;"></div>
         </div>
     </div>
 
